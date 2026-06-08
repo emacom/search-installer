@@ -1,0 +1,17 @@
+# Sekrety
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Modele / artefakty (ONNX itp. — duże pliki)
+*.onnx
+models/
+
+# Logi i tymczasowe
+*.log
+.DS_Store

@@ -1,0 +1,75 @@
+# Faza 0 — fundament lokalny.
+# Na start tylko infrastruktura: Meilisearch, Redis, Postgres.
+# Serwisy aplikacyjne (gateway/embed/indexer/panel) dojdą w kolejnych fazach.
+#
+# Bezpieczeństwo: porty bindujemy WYŁĄCZNIE do 127.0.0.1 — nic nie wychodzi
+# na zewnątrz hosta. Zgodnie z zasadą "Meilisearch nigdy publicznie".
+
+services:
+  meilisearch:
+    image: getmeili/meilisearch:v1.13
+    container_name: ss_meilisearch
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
+      MEILI_ENV: ${MEILI_ENV:-development}
+      # Hybrid search / wektory — w v1.13 sterowane per-index przez API,
+      # ale eksperymentalna flaga bywa wymagana zależnie od wersji:
+      MEILI_EXPERIMENTAL_ENABLE_METRICS: "true"
+    ports:
+      - "127.0.0.1:${MEILI_PORT:-7700}:7700"
+    volumes:
+      - meili_data:/meili_data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:7700/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - ssnet
+
+  redis:
+    image: redis:7-alpine
+    container_name: ss_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - ssnet
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: ss_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - ssnet
+
+volumes:
+  meili_data:
+  redis_data:
+  pg_data:
+
+networks:
+  ssnet:
+    driver: bridge
