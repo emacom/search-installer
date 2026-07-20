@@ -1,0 +1,23 @@
+{
+  "searchableAttributes": [
+    "title",
+    "description",
+    "sku",
+    "ean"
+  ],
+  "filterableAttributes": [
+    "brand",
+    "category",
+    "price",
+    "availability"
+  ],
+  "sortableAttributes": [
+    "price"
+  ],
+  "embedders": {
+    "default": {
+      "source": "userProvided",
+      "dimensions": 384
+    }
+  }
+}
