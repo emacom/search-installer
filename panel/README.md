@@ -1,10 +1,9 @@
-# Panel — panel klienta (Faza 4, jeszcze nie zaimplementowany)
+# Panel — panel klienta (jeszcze nie zaimplementowany)
 
 Warstwa, która różnicuje produkt od „samego API": konfiguracja wyszukiwania,
-merchandising i analityka per merchant. Pełny projekt: sekcja **Faza 4** w
-[`plan.md`](../plan.md).
+merchandising i analityka per merchant. Pełny projekt: [`plan.md`](./plan.md) (dawna Faza 4).
 
-> Folder celowo pusty (placeholder na serwis Fazy 4).
+> Folder celowo pusty (placeholder na serwis — patrz [`plan.md`](./plan.md)).
 
 ## Zarys (z planu)
 

@@ -2,8 +2,8 @@
 
 Porównuje wyniki **hybrid** vs **keyword** na zestawie polskich zapytań, by ocenić,
 czy semantyka realnie poprawia trafność. Ewaluacja **jakościowa** (ocena „na oko") —
-rygorystyczne metryki (precision@k, nDCG, sweep alfy, recall) to dług przeniesiony
-do **Fazy 4** (patrz [`plan.md`](../../../plan.md)).
+rygorystyczne metryki (precision@k, nDCG, sweep alfy, recall) to dług opisany w sekcji
+„Jakość wyszukiwania — rygorystyczna ewaluacja" w [`plan.md`](../../../plan.md).
 
 ## Pliki
 

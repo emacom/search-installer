@@ -10,14 +10,13 @@ instalatora (klient dostaje instalator + obrazy z prywatnego rejestru, nie źró
 |---------|------|
 | [`meili/`](./meili/) | Init silnika: idempotentny `setup_index.py` + deklaratywne `settings.json` |
 
-## Co tu dojdzie (Faza 7)
+## Co tu dojdzie
 
 - `docker-compose.yml` produkcyjny (obrazy z rejestru, bez `build:`)
 - `install.sh` — idempotentny instalator (`git pull && ./install.sh`)
 - `.env.example` produkcyjny, bloki reverse proxy, skrypty backupu
 
-Szczegóły: „Faza 7 — Dystrybucja obrazów i instalacja (self-hosted)" w
-[`plan.md`](../plan.md).
+Plan tej warstwy: [`plan.md`](./plan.md) (dawna Faza 7). Zasady przekrojowe: [główny plan](../plan.md).
 
 ## Granica
 

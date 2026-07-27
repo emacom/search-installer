@@ -1,7 +1,10 @@
 # Semantic Search — silnik wyszukiwania hybrydowego dla e-commerce
 
 Hybrydowa wyszukiwarka (**keyword + wektory**) jako SaaS, targetowana na niszę
-**Magento 2 / Hyva** (B2B). Pełny plan wdrożenia, faza po fazie: [`plan.md`](./plan.md).
+**Magento 2 / Hyva** (B2B). Plan wdrożenia jest rozdzielony: [`plan.md`](./plan.md) (zasady
+przekrojowe, dema, notatki), [`core/plan.md`](./core/plan.md) (rdzeń, fazy 0–3),
+[`panel/plan.md`](./panel/plan.md) (panel klienta), [`infra/plan.md`](./infra/plan.md)
+(dystrybucja i instalacja).
 
 Stack rdzenia: **Meilisearch** (hybrid + facety) · **FastAPI** · **MiniLM / ONNX
 Runtime** (embeddingi na CPU) · **Redis** · **PostgreSQL**.
@@ -13,7 +16,7 @@ Runtime** (embeddingi na CPU) · **Redis** · **PostgreSQL**.
 > i **walidacja zapytań**; izolacja merchantów zweryfikowana (`make verify-isolation`).
 > Świadomie **bez rate limitingu** — patrz `plan.md`. Rdzeń Pythonowy jest teraz
 > **jednym obrazem `search-core` w trzech rolach** (`gateway` | `embed` | `worker`) —
-> przygotowanie pod Fazę 3 i dystrybucję self-hosted (Faza 7).
+> przygotowanie pod Fazę 3 i dystrybucję self-hosted.
 
 ---
 
@@ -59,9 +62,9 @@ Dwie kluczowe zasady:
 
 | Folder | Faza | Status | Co zawiera |
 |--------|------|--------|------------|
-| [`core/`](./core/)   | 1–2 | ✅ działa | **Rdzeń** — obraz `search-core` w rolach `gateway` / `embed` / `worker` + narzędzia dev/QA (`core/tools/`) |
-| [`infra/`](./infra/) | 1   | ✅ działa | **Warstwa deploymentu** — init Meili; w Fazie 7 dojdzie `install.sh` i compose produkcyjny |
-| `panel/` | 4 | ⏳ pusty | Panel klienta (PHP/Symfony, obraz `search-panel`) — konfiguracja, merchandising, analityka |
+| [`core/`](./core/)   | 1–2 | ✅ działa | **Rdzeń** — obraz `search-core` w rolach `gateway` / `embed` / `worker` + narzędzia dev/QA (`core/tools/`) ([`core/plan.md`](./core/plan.md)) |
+| [`infra/`](./infra/) | —   | ✅ działa | **Warstwa deploymentu** — init Meili; dalej `install.sh` i compose produkcyjny ([`infra/plan.md`](./infra/plan.md)) |
+| `panel/` | — | ⏳ pusty | Panel klienta (PHP/Symfony, obraz `search-panel`) — konfiguracja, merchandising, analityka ([`panel/plan.md`](./panel/plan.md)) |
 
 ### `core/` — rdzeń, jeden obraz w trzech rolach ✅
 
@@ -95,8 +98,8 @@ przez `core/entrypoint.sh`. Pełny opis struktury, endpointów i zmiennych
 pozycyjnym** — od Fazy 2 indeksy są per merchant.
 
 Folder celowo **nie zawiera kodu aplikacji** — jest przygotowany pod `git subtree
-split` do publicznego repo instalatora (Faza 7). Szczegóły:
-[`infra/README.md`](./infra/README.md).
+split` do publicznego repo instalatora. Szczegóły: [`infra/README.md`](./infra/README.md),
+plan: [`infra/plan.md`](./infra/plan.md).
 
 > **Ingest katalogu:** jednorazowy loader (`load_ceneo.py`) został usunięty.
 > Produkcyjny ingest feedów (mapowanie → batch-embed → upsert) powstaje w Fazie 3
@@ -222,7 +225,7 @@ sprząta drugiego merchanta (kasuje tylko jego własny indeks, nie współdzielo
 ## Bezpieczeństwo
 
 - Porty bindowane wyłącznie do `127.0.0.1` — nic nie wychodzi na zewnątrz hosta.
-  W trybie self-hosted TLS i reverse proxy należą do klienta (patrz „Faza 7").
+  W trybie self-hosted TLS i reverse proxy należą do klienta (patrz [`infra/plan.md`](./infra/plan.md)).
 - Meilisearch nigdy nie jest wystawiany publicznie — jedyny publiczny punkt
   (docelowo) to rola `gateway`.
 - Sekrety tylko w `.env` (ignorowane przez Git).
