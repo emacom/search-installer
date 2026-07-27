@@ -1,8 +1,0 @@
-# Zależności RUNTIME — lekki obraz, BEZ PyTorcha.
-# Inference robi wyłącznie ONNX Runtime; transformers daje sam tokenizer
-# (backend torch/tf nie jest importowany), numpy robi pooling + normalizację.
-fastapi==0.115.6
-uvicorn[standard]==0.34.0
-onnxruntime==1.20.1
-transformers==4.46.3
-numpy==2.1.3

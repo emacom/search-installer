@@ -18,6 +18,19 @@
 - [ ] SKU/EAN i krótkie zapytania (<3 słowa) → ścieżka keyword-only (bramki w gateway)
 - [ ] **Rdzeń domenowo-agnostyczny**: system obsługuje dowolne katalogi (buty, AGD/RTV, narzędzia, meble, kartony…), nie tylko jedną branżę. Każdy merchant ma **własny indeks i własne pola własne (custom fields)** — schemat atrybutów różni się per klient. Żadnych założeń o domenie w kodzie rdzenia
 - [ ] **Konfiguracja zależna od domeny jest per-merchant, nie globalna**: pola własne, słownik synonimów (Meili per-indeks), reguły `bucket`, alfa (`semanticRatio`) i zestawy ewaluacyjne — definiowane per merchant/preset, liczone z profilu mapowania
+
+### Model dystrybucji i architektura obrazów (decyzja przekrojowa)
+> Ustalenia z sesji dystrybucyjnej. Dotyczą całego projektu; szczegóły operacyjne w „Faza 7 — Dystrybucja i self-hosted".
+
+- [ ] **Dwa obrazy, jedna wersja.** `search-core` (rdzeń Python: role `gateway` + `embed` + `worker` z **jednego** obrazu, wzorzec „one image, many roles" à la Sentry) i `search-panel` (PHP/Symfony, osobny obraz — inny runtime). Oba wydawane pod **tym samym tagiem** `vX.Y.Z`. Odrzucone: jeden gruby obraz Python+PHP (anti-pattern), all-in-one z supervisorem (tylko ewentualnie osobny build na demo/PoC).
+- [x] **Meili / Redis / Postgres = oficjalne obrazy** — nigdy nie pakujemy ich do siebie (już tak jest w compose).
+- [x] **Repozytorium: monorepo** `core/` + `panel/` + `infra/` z twardą granicą katalogów (zrobione: `gateway/` + `vectorizer/` scalone w `core/`, folder `indexer/` zniknął — worker jest rolą rdzenia). `core/` scala dzisiejsze `gateway/` + `vectorizer/` + worker (Faza 3). `infra/` = warstwa deploymentu (compose produkcyjny, `install.sh`, `.env.example`, bloki proxy, backupy), przygotowana pod przyszły `git subtree split` do publicznego repo instalatora — **bez kodu aplikacji**.
+- [x] **Podział `engine/`:** `setup_index.py` + `settings.json` (init Meili = krok deploymentu) → `infra/meili/`; `eval/` + `verify_isolation.py` (narzędzia dev/QA, nie jadą do klienta) → `core/tools/` (w planie było `core/engine/`; nazwa `engine` po rozcięciu przestała cokolwiek znaczyć, bo część meilisearchowa wyszła do `infra/`).
+- [ ] **Sieć: bez naszego proxy w pakiecie.** Aplikacja binduje porty na `127.0.0.1`; TLS + routing należą do klienta (nginx / Cloudflare / Traefik — jego wybór). Jedna domena, dwie ścieżki: `/api` → gateway:8000, `/panel` → panel:8001 (eliminuje CORS). Do zrobienia po naszej stronie: gateway z `--proxy-headers`, gotowe bloki proxy w README.
+- [x] **`image: ${REGISTRY}/...` jako zmienna, nie hardcode** — od teraz (dev compose: `${REGISTRY:-local}/search-core:${VERSION:-dev}`). Migracja rejestru = jedna linijka. Compose produkcyjny robi `pull`; `build:` zostaje w `docker-compose.override.yml` (dev).
+- [ ] **Rejestr: start GHCR** (kod na GitHubie, obraz obok, CI pushuje natywnie, dostęp per klient przez token). Brak płatności → unieważnienie tokenu → klient nie pobierze nowej wersji. Migracja na **Harbor** dopiero gdy zarządzanie dostępem per klient zaboli (robotic accounts).
+- [ ] **Model biznesowy: płatność za dostęp do aktualizacji, nie za prawo działania.** Świadoma rezygnacja z licencji runtime (rejestr egzekwuje tylko „rok aktualizacji", nie „rok działania" — obraz raz pobrany działa wiecznie). Klient bez odnowienia = zamrożony na ostatnim obrazie. Ochrona = **prywatny rejestr (bramka pobrania) + EULA (bramka prawna)**. Licencję runtime dokładamy dopiero, gdy nadużycia realnie zabolą.
+- [ ] **Dwa tryby wdrożenia:** **SaaS** (my hostujemy — klient dostaje klucz API, wkleja w moduł Magento, instalatora nie dotyka) i **self-hosted** (klient hostuje — repo, `install.sh`, własne proxy, dostęp do rejestru). Roadmapa techniczna obsługuje oba; różnice deploymentowe rozdzielone jawnie.
 ---
  
 ## Faza 0 — Fundament lokalny (Docker)
@@ -29,7 +42,7 @@
 - [x] Sprawdzić dostępny RAM dla Dockera (Meilisearch jest lekki — wystarczy 3–4 GB na start)
   - (Brak wymogu `vm.max_map_count` — to był warunek OpenSearcha, Meilisearch go nie ma)
 ### Szkielet repo
-- [x] Utworzyć strukturę katalogów (`gateway/`, `vectorizer/`, `indexer/`, `panel/`, `engine/`)
+- [x] Utworzyć strukturę katalogów (`gateway/`, `vectorizer/`, `indexer/`, `panel/`, `engine/`) — *zastąpione scaleniem rdzenia: dziś `core/` + `infra/` + `panel/`, patrz Faza 7*
 - [x] `docker-compose.yml` z serwisami: `meilisearch`, `redis`, `postgres` (na start)
 - [x] Plik `.env.example` z listą zmiennych (bez wartości)
 - [x] `Makefile` / skrypt `up`, `down`, `logs`, `reset` dla wygody
@@ -53,7 +66,7 @@
 - [x] Runtime na czystym `onnxruntime` + tokenizer `transformers` + pooling/normalizacja L2 w `numpy` — **bez** `sentence-transformers` w runtime (ono twardo wymaga PyTorcha, co psułoby cel „brak torcha w obrazie"). Pooling odtworzony ręcznie, ale identycznie dla obu ścieżek → spójność. Eksport ONNX robi `optimum` (build-time)
 - [x] PyTorch (CPU-only) **tylko build-time** do eksportu `.onnx` — multi-stage Dockerfile: stage „builder" (torch 2.2.2 + torchvision 0.17.2 + numpy<2) → finalny obraz runtime ma tylko ONNX Runtime (bez PyTorcha)
 - [x] Healthcheck `/health` (model załadowany?)
-- [x] Pomiar latencji embeddingu — **osiągnięto p50 ≈ 7 ms** (cel był 15–30 ms na CPU, ONNX); `vectorizer/scripts/bench.py`
+- [x] Pomiar latencji embeddingu — **osiągnięto p50 ≈ 7 ms** (cel był 15–30 ms na CPU, ONNX); `core/tools/bench.py`
 ### Indeks Meilisearch
 - [x] Zdefiniować strukturę dokumentu: pola tekstowe (`title`, `description`), wektor (`_vectors.default`, 384 wym.), atrybuty (`sku`, `ean`, `brand`, `category`), `price`, `url`, `image_url`, `availability` — `primaryKey: id`
 - [x] `searchableAttributes` z priorytetem (title > description) — kolejność = ranking
@@ -61,7 +74,7 @@
 - [x] Embedder w trybie **„user-provided"** (`source: userProvided`, `dimensions: 384`) — Meilisearch przyjmuje gotowe wektory z Vectorizer, sam nie liczy
 - [x] Hybrid search działa (`semanticRatio` = alfa) — zweryfikowane end-to-end: zapytanie semantyczne PL trafnie rankuje obuwie, keyword-only zwraca tylko dosłowne pokrycie. **Vector search w 1.13 jest GA — bez flagi eksperymentalnej**
 - [x] (Gratis) typo-tolerance Meilisearch — `enabled` domyślnie (oneTypo≥5, twoTypos≥9 znaków)
-- Konfiguracja: `engine/meili/setup_index.py` + `settings.json` (idempotentne); `make meili-setup` / `make meili-show`
+- Konfiguracja: `infra/meili/setup_index.py` + `settings.json` (idempotentne); `make meili-setup` / `make meili-show`
 ### Logika wyszukiwania
 - [x] Hybrid query Meilisearch: keyword + wektory w jednym zapytaniu (`semanticRatio`)
 - [x] Parametr **alfa** = `semanticRatio` (waga keyword vs wektory) — sterowalny (konfig + override per żądanie)
@@ -69,11 +82,11 @@
 - [x] Bramka: wykryty wzorzec SKU/EAN → keyword only (`gate=sku_ean`); `sku`+`ean` dodane do `searchableAttributes`, by exact-match po kodzie zwracał produkt
 - [x] Minimalny gateway FastAPI: `POST /search` → (bramki) → embed query → Meilisearch → JSON; `/health` sprawdza embed + meili
 - [x] Kształtowanie odpowiedzi (klient nie widzi Meilisearcha — czysty `ProductHit`, `_vectors`/`_rankingScore` odcięte; `score` znormalizowane)
-- Gateway: `gateway/` (FastAPI + httpx), w compose `depends_on` healthy embed+meili, port `127.0.0.1:8080`
+- Gateway: rola `gateway` rdzenia (FastAPI + httpx), w compose `depends_on` healthy embed+meili, port `127.0.0.1:8080`
 - Znane ograniczenie: SKU wewnątrz dłuższej frazy (np. „obudowa do GR-1024") → 0 wyników przez strategię `last` Meilisearcha; sam kod działa. Do rozważenia w merchandisingu/strojeniu.
 ### Dane testowe i walidacja jakości
-- [x] Załadować realny katalog PL — feed Ceneo (`ceneo.xml`), **89 086 produktów** (armatura łazienkowa/kuchenna). Initial import zrobiony jednorazowym loaderem, **od tego czasu usuniętym** — logika ingestu (parse → batch-embed → upsert) przechodzi do `indexer/` w Fazie 3
-- [x] Zestaw 52 zapytań testowych w 5 kategoriach (opisowe, synonimy, literówki, intencyjne, krótkie/kody) — `engine/eval/queries.py`, `make eval`
+- [x] Załadować realny katalog PL — feed Ceneo (`ceneo.xml`), **89 086 produktów** (armatura łazienkowa/kuchenna). Initial import zrobiony jednorazowym loaderem, **od tego czasu usuniętym** — logika ingestu (parse → batch-embed → upsert) przechodzi do roli `worker` rdzenia w Fazie 3
+- [x] Zestaw 52 zapytań testowych w 5 kategoriach (opisowe, synonimy, literówki, intencyjne, krótkie/kody) — `core/tools/eval/queries.py`, `make eval`
 - [x] Ocena ręczna hybrid vs keyword: opisowe/literówki/kody — wzorowe; synonimy — dobre (keyword+opis); intencyjne — hybrid czasem wygrywa (np. „gdzie usiąść w toalecie"→deska sedesowa)
 - [x] Strojenie: `semanticRatio` 0.5→**0.2** (keyword-first; >0.2 szkodzi precyzji w tej jednorodnej domenie); naprawiona bramka SKU (wymiary 90x90/156mm/1/2 nie mylone z kodami); `sku`/`ean` searchable
 - [x] **Bramka decyzyjna: jakość PL AKCEPTOWALNA** — keyword-first hybrid daje precyzyjne wyniki na realnym rozkładzie zapytań, typo-tolerance łapie nawet brak diakrytyków, semantyka = sieć recall dla zapytań naturalnych
@@ -86,18 +99,18 @@
  
 **Cel:** obsługa wielu katalogów jednocześnie, izolacja, klucze API.
 
-> **Gdzie w kodzie (decyzja — Opcja 1):** obsługa merchantów ląduje w **`gateway/`**
+> **Gdzie w kodzie (decyzja — Opcja 1):** obsługa merchantów ląduje w **rdzeniu (`core/`, rola `gateway`)**
 > (jeden deploy = data plane + control plane). Per-żądanie: auth (`api_key →
 > merchant_id`), routing do indeksu merchanta. Cykl życia: CRUD
 > merchantów + klucze (gen/hash) + provisioning indeksu (reużywa logiki z
-> `engine/meili`). Dedykowany `admin/`/`control/` wydzielimy dopiero, gdy admin
+> `infra/meili`). Dedykowany `admin/`/`control/` wydzielimy dopiero, gdy admin
 > urośnie. `panel/` (Faza 4) to UI self-service, nie zarządzanie cyklem życia.
  
 ### Model merchantów (PostgreSQL)
-- [x] Tabela `merchants` (id, nazwa, status, plan, `index_uid`, data utworzenia) — model SQLAlchemy `gateway/app/models.py`
-- [x] Tabela `api_keys` (hash klucza, merchant_id, status, scope, prefix) — model SQLAlchemy `gateway/app/models.py`
-- [ ] Migracje bazy (Alembic) — na razie `create_all` w `db.py`, Alembic do zrobienia
-- [x] Mechanizm generowania i bezpiecznego hashowania kluczy API — `gateway/app/keys.py` (SHA-256, plaintext pokazywany raz)
+- [x] Tabela `merchants` (id, nazwa, status, plan, `index_uid`, data utworzenia) — model SQLAlchemy `core/app/models.py`
+- [x] Tabela `api_keys` (hash klucza, merchant_id, status, scope, prefix) — model SQLAlchemy `core/app/models.py`
+- [ ] Migracje bazy (Alembic) — na razie `create_all` w `db.py`, Alembic do zrobienia. **Awansowane z „opcjonalne" na WYMAGANE przed self-hosted:** `install.sh` w trybie update opiera się na migracjach addytywnych (expand/contract); bez Alembica nie ma idempotentnego update. Doctrine migrations (panel) to odpowiednik po stronie PHP
+- [x] Mechanizm generowania i bezpiecznego hashowania kluczy API — `core/app/keys.py` (SHA-256, plaintext pokazywany raz)
 ### Index-per-merchant (Meilisearch)
 - [x] Konwencja nazewnictwa indeksów (`merchant_{id}_products`) — pole `index_uid` + helper `Merchant.default_index_uid()`
 - [x] Funkcja tworzenia indeksu z ustawieniami (searchable/filterable/embedder) przy zakładaniu merchanta — `provisioning.provision_index` + `merchants.create_merchant` (idempotentne, czeka na task Meili)
@@ -105,13 +118,13 @@
 - [x] Mapowanie `merchant_id → indeks` w gateway — `merchants.index_uid_for_merchant` + `MeiliClient.search(index=…)`; `/search` routuje po `merchant.index_uid` per żądanie (wpięte z auth)
 - [ ] (Opcja izolacji natywnej) Rozważyć **tenant tokens** Meilisearch (dosłowna nazwa funkcji silnika) — scoped klucze ograniczone do indeksu/filtrów, dodatkowa warstwa obrony obok gatewaya
 ### Auth w Gateway
-- [x] Middleware: API key → merchant_id (walidacja przy każdym żądaniu) — `gateway/app/auth.py` (`get_merchant`); `/search` routuje po `merchant.index_uid`
-- [x] Admin onboarding: `POST /admin/merchants` (chroniony `ADMIN_API_KEY`) zakłada merchanta + provisionuje indeks + wydaje pierwszy klucz; `GET /admin/merchants`, `POST /admin/merchants/{id}/keys`, `DELETE /admin/merchants/{id}` — `gateway/app/admin.py`. `create_merchant` z `adopt_index_uid` (przejęcie istniejącego indeksu bez reindeksu)
+- [x] Middleware: API key → merchant_id (walidacja przy każdym żądaniu) — `core/app/gateway/auth.py` (`get_merchant`); `/search` routuje po `merchant.index_uid`
+- [x] Admin onboarding: `POST /admin/merchants` (chroniony `ADMIN_API_KEY`) zakłada merchanta + provisionuje indeks + wydaje pierwszy klucz; `GET /admin/merchants`, `POST /admin/merchants/{id}/keys`, `DELETE /admin/merchants/{id}` — `core/app/gateway/admin.py`. `create_merchant` z `adopt_index_uid` (przejęcie istniejącego indeksu bez reindeksu)
 - [x] Sanityzacja i walidacja zapytań (Pydantic) — `SearchRequest`: `extra="forbid"`, `query` strip+niepuste+`max_length=512`, `limit` `le=max_limit`, **whitelist pól filtra** (`brand`/`category`/`price`/`availability`); ręczne checki usunięte z `main.py`
 - [ ] Czytelne błędy (401 zły klucz, 400 zła fraza) — częściowo: walidacja zwraca `422` z opisem pola (Pydantic); 401 działa
 - **Świadoma decyzja: BEZ rate limitingu / kwot.** Nie komplikujemy projektu — żadnego throttlingu per klucz/IP ani limitów zapytań (patrz nota w „Dema i materiały GTM")
 ### Weryfikacja
-- [x] Dwóch testowych merchantów z osobnymi katalogami — pełna izolacja wyników (`make verify-isolation` / `engine/verify_isolation.py`)
+- [x] Dwóch testowych merchantów z osobnymi katalogami — pełna izolacja wyników (`make verify-isolation` / `core/tools/verify_isolation.py`)
 - [x] Klucz merchanta A nie widzi danych merchanta B — zweryfikowane po zawartości (A nigdy nie zwraca produktów B i odwrotnie; ten sam string → rozłączne zbiory per klucz)
 ---
  
@@ -174,7 +187,7 @@
 - [ ] (Późniejsze ulepszenie) **sync token / generacja** — oznaczanie importu i sprzątanie produktów nieobecnych w pełnej synchronizacji (inaczej indeks puchnie o wycofane SKU)
 ### Obsługa błędów (krytyczne dla zaufania)
 - [ ] Walidacja rekordów (brak wymaganych pól / zły typ → pominięcie, nie crash całej paczki)
-- [ ] Rozróżnienie błędów: **przejściowy** (vectorizer/Meili chwilowo niedostępne) → **retry joba** (RQ, backoff); **trwały** (zły rekord/pole) → skip + raport, bez retry
+- [ ] Rozróżnienie błędów: **przejściowy** (rola `embed`/Meili chwilowo niedostępne) → **retry joba** (RQ, backoff); **trwały** (zły rekord/pole) → skip + raport, bez retry
 - [ ] Raport importu: „zaimportowano X z Y, Z pominięto — powód"
 - [ ] Statusy zadań w bazie (`pending`, `running`, `done`, `failed`)
 - [ ] Logowanie błędów per rekord do podglądu w panelu
@@ -282,8 +295,9 @@ Argument sprzedażowy, którego konkurencja nie ma — zrobić dopracowanie.
 - [ ] Trial 14 dni (jak konkurencja) z automatycznym wygaśnięciem
 - [ ] Faktury / paragony
 ### Operacje produkcyjne
-- [ ] Przeniesienie z lokalnego Dockera na serwer (Hetzner / OVH PL)
-- [ ] TLS + reverse proxy (Caddy / nginx)
+> **Uwaga:** ta sekcja dotyczy trybu **SaaS** (hosting u nas). W trybie **self-hosted** TLS + reverse proxy należą do klienta — patrz „Faza 7".
+- [ ] Przeniesienie z lokalnego Dockera na serwer (Hetzner / OVH PL) — **tylko SaaS**
+- [ ] TLS + reverse proxy (Caddy / nginx) — **tylko SaaS** (self-hosted: proxy po stronie klienta)
 - [ ] Snapshoty / dumps Meilisearch → kopiowane do S3-compatible (np. Backblaze B2)
 - [ ] Monitoring (uptime, latencja, błędy)
 - [ ] Backupy PostgreSQL
@@ -292,7 +306,49 @@ Argument sprzedażowy, którego konkurencja nie ma — zrobić dopracowanie.
 - [ ] Dokumentacja instalacji modułu
 - [ ] Onboarding pierwszego płacącego klienta
 ---
- 
+
+## Faza 7 — Dystrybucja obrazów i instalacja (self-hosted)
+
+**Cel:** wydawanie dwóch obrazów pod jedną wersją i idempotentny instalator, który klient self-hosted uruchamia i aktualizuje jedną komendą.
+**Ryzyko: INŻYNIERYJNE/OPERACYJNE.** Zależności: Faza 2 (Alembic), Faza 4 (panel = drugi obraz). Decyzje bazowe w „Zasady przekrojowe → Model dystrybucji".
+
+### Scalenie rdzenia w jeden obraz „core, wiele ról" (ZROBIONE — przed Fazą 3)
+> Decyzja: scalamy teraz, zanim powstanie worker — worker piszemy od razu jako rolę wspólnego obrazu, nie osobny serwis.
+> **Wykonane:** repo to `core/` (pakiet `app/` z podpakietami ról) + `infra/` + `panel/`; `vectorizer/`, `gateway/` i `indexer/` zniknęły. Została sama rola `worker` bez jobów — te są zakresem Fazy 3.
+> **Rozstrzygnięcia #1–3 (sesja dystrybucyjna):** dispatch przez `entrypoint.sh`; nazwy obrazów `search-core`/`search-panel`; worker woła rolę `embed` po sieci (nie liczy in-process).
+- [x] Multi-stage `Dockerfile` dla `search-core`: stage builder (PyTorch → eksport ONNX, jak dziś w vectorizerze) → runtime z ONNX + gateway (httpx/sqlalchemy/asyncpg) + worker (RQ), wspólny `requirements.txt`, model wbudowany w obraz
+- [x] Dispatch ról przez `entrypoint.sh` (`docker run search-core gateway|embed|worker`, plus `sh` do diagnostyki) — jeden interfejs w compose / gołym Dockerze / k8s, miejsce na wspólny pre-flight (czekanie na DB/Meili) oznaczone komentarzem (dziś kolejność wstawania pilnują healthchecki `depends_on`). Mapowanie: `gateway`→`uvicorn app.gateway.main:app --proxy-headers`, `embed`→`uvicorn app.embed.main:app`, `worker`→`rq worker` (pakiet w obrazie nazywa się `app`, nie `core` — folder repo `core/` + pakiet `app/`, bez podwójnego `core/core/`)
+- [x] `docker-compose.yml`: trzy serwisy z **tego samego** `image: ${REGISTRY}/search-core:${VERSION}`, różniące się tylko `command:` (rolą, np. `["gateway"]`); wspólne env przez YAML-owy anchor, `HEALTHCHECK` świadomie NIE w obrazie (różny `start_period` gateway/embed, worker nie serwuje HTTP)
+- [~] **Worker liczy embeddingi wołając rolę `embed` po sieci (ssnet)** — jak gateway; jedna kopia modelu w RAM, jedna powierzchnia inferencji, embed skalowalny niezależnie. Niedostępny embed → retry joba (RQ, backoff — już w Fazie 3). *Architektura gotowa: `EmbedClient` przeniesiony do wspólnego `core/app/clients.py`, worker wstaje jako rola i czeka na kolejce `ingest`; joby (i backoff) dojdą w Fazie 3.*
+- [x] Gateway startowany z `--proxy-headers` (w `entrypoint.sh`); `--forwarded-allow-ips` do dokręcenia przy realnym proxy klienta (TLS terminowany u klienta)
+- [ ] Konwencja portów: gateway 8000, panel 8001 (pod `/api` i `/panel` jednej domeny)
+
+### CI / release
+- [ ] Tag `vX.Y.Z` w gicie → CI buduje i pushuje **komplet** (`search-core` + `search-panel`) pod tym samym tagiem
+- [ ] Path filters (osobne ścieżki build dla `core/` i `panel/`)
+- [ ] Push do GHCR; `${REGISTRY}` jako zmienna (migracja na Harbor bez zmiany kodu)
+
+### install.sh (idempotentny — instaluje i aktualizuje tą samą komendą: `git pull && ./install.sh`)
+- [ ] Walidacja środowiska (próg RAM — policzyć realny floor: Meili + 3× core + panel + PG)
+- [ ] Detekcja **fresh vs update** po obecności wolumenów
+- [ ] Generowanie sekretów (`MEILI_MASTER_KEY`, `ADMIN_API_KEY`, `POSTGRES_PASSWORD`, `APP_SECRET` panelu) → `.env`
+- [ ] `docker compose pull` obu obrazów z prywatnego rejestru (wymaga zalogowanego tokenu klienta) + oficjalnych
+- [ ] Backup przed migracją (dump Postgres + snapshot Meili) — **tylko update**
+- [ ] Dwie migracje: Alembic (core) + Doctrine (panel), obie addytywne/expand-contract
+- [ ] Init Meili (ustawienia indeksu z `infra/meili/`)
+- [ ] Założenie pierwszego tenanta — **tylko fresh**
+- [ ] Update = pull nowego obrazu + nowe migracje, dane nietknięte
+
+### Ochrona i model biznesowy (egzekwowanie)
+- [ ] Prywatny rejestr jako bramka pobrania: token GHCR per klient, proces wystawiania / odnowienia / unieważnienia przy braku płatności
+- [ ] EULA jako bramka prawna (treść — do przygotowania przed pierwszym płacącym self-hosted)
+
+### Weryfikacja
+- [ ] Fresh install na czystej maszynie: jedna komenda → działający stack + pierwszy tenant
+- [ ] Update (`git pull && ./install.sh`): nowe obrazy + migracje, dane zachowane, backup zrobiony
+- [ ] Unieważnienie tokenu → klient nie pobiera nowej wersji, ale istniejąca instalacja działa dalej
+---
+
 ## Dema i materiały GTM (wątek równoległy, nieblokujący roadmapy)
 
 **Cel:** materiały sprzedażowe/lead-magnety pokazujące przewagę silnika. Wątek **równoległy** do

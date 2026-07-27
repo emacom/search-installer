@@ -6,146 +6,101 @@ Hybrydowa wyszukiwarka (**keyword + wektory**) jako SaaS, targetowana na niszę
 Stack rdzenia: **Meilisearch** (hybrid + facety) · **FastAPI** · **MiniLM / ONNX
 Runtime** (embeddingi na CPU) · **Redis** · **PostgreSQL**.
 
-> **Obecny etap: Faza 2 w toku (multi-tenancy + auth).** Faza 1 ukończona i zwalidowana
-> (pełen rdzeń: Vectorizer MiniLM/ONNX, indeks Meilisearch hybrid/user-provided, gateway
-> `/search` z alfą i bramkami; realny katalog Ceneo **89 086 produktów**, jakość PL
-> akceptowalna przy `semanticRatio=0.2`). W Fazie 2 działa już: **indeks-per-merchant**,
-> **auth kluczem API** (`/search` routuje po kluczu), **admin onboarding**
-> (`POST /admin/merchants`) i **walidacja zapytań**. Izolacja merchantów zweryfikowana
-> (`make verify-isolation`). Świadomie **bez rate limitingu** — patrz `plan.md`.
+> **Obecny etap: Faza 2 domknięta, rdzeń scalony w jeden obraz.** Faza 1 ukończona
+> i zwalidowana (realny katalog Ceneo **89 086 produktów**, jakość PL akceptowalna przy
+> `semanticRatio=0.2`). W Fazie 2 działa: **indeks-per-merchant**, **auth kluczem API**
+> (`/search` routuje po kluczu), **admin onboarding** (`POST /admin/merchants`)
+> i **walidacja zapytań**; izolacja merchantów zweryfikowana (`make verify-isolation`).
+> Świadomie **bez rate limitingu** — patrz `plan.md`. Rdzeń Pythonowy jest teraz
+> **jednym obrazem `search-core` w trzech rolach** (`gateway` | `embed` | `worker`) —
+> przygotowanie pod Fazę 3 i dystrybucję self-hosted (Faza 7).
 
 ---
 
 ## Architektura (jak to działa)
 
+Jeden obraz **`search-core`**, trzy role — różnią się wyłącznie argumentem
+uruchomienia, nigdy wersją:
+
 ```
-                      ┌──────────────────────────────────────────────┐
-   klient  ──/search──►│  GATEWAY (FastAPI)  — jedyny publiczny punkt   │
-                      │  bramki keyword/hybrid + alfa (semanticRatio)  │
-                      └───────┬───────────────────────────┬───────────┘
-                              │ POST /embed/query          │ hybrid search
-                              ▼                            ▼
+                      ┌────────────────────────────────────────────────┐
+   klient  ──/search──►│  rola GATEWAY  — jedyny publiczny punkt        │
+                      │  bramki keyword/hybrid + alfa (semanticRatio)   │
+                      │  + control-plane /admin/* (merchanci, klucze)   │
+                      └───────┬────────────────────────────┬───────────┘
+                              │ POST /embed/query           │ hybrid search
+                              ▼                             ▼
                    ┌────────────────────┐      ┌───────────────────────┐
-                   │  VECTORIZER (API)  │      │   MEILISEARCH          │
+                   │  rola EMBED        │      │   MEILISEARCH          │
                    │  tekst → wektor384 │      │   keyword + wektory    │
                    │  MiniLM / ONNX     │      │   (user-provided vec.) │
                    └────────────────────┘      └───────────────────────┘
-                              ▲                            ▲
-                              │ POST /embed/batch          │ upsert dokumentów
-                              └──────────┬─────────────────┘
-                                         │
-                              ┌──────────────────────────┐
-                              │  INDEXER (Faza 3, planowany)│  feed → wektory → Meili
-                              └──────────────────────────┘
+                              ▲                             ▲
+                              │ POST /embed/batch           │ upsert dokumentów
+                              └───────────┬─────────────────┘
+                                          │
+                              ┌───────────────────────────────┐
+                              │  rola WORKER (Faza 3)          │  feed → wektory → Meili
+                              │  kolejka RQ na Redisie         │
+                              └───────────────────────────────┘
 ```
 
-Kluczowa zasada: **embeddingi liczymy sami** (tryb „user-provided"), a Meilisearch
-dostaje gotowe wektory 384-wym. Dzięki temu sam silnik wyszukiwania jest wymienny
-(np. migracja na OpenSearch) bez ruszania warstwy embeddingu.
+Dwie kluczowe zasady:
+
+- **Embeddingi liczymy sami** (tryb „user-provided"), a Meilisearch dostaje gotowe
+  wektory 384-wym. Dzięki temu silnik wyszukiwania jest wymienny (np. migracja na
+  OpenSearch) bez ruszania warstwy embeddingu.
+- **Model siedzi w RAM tylko w roli `embed`.** Gateway i worker wołają ją po sieci —
+  jedna kopia modelu na instalację (~0,5 GB), niezależne skalowanie inferencji.
 
 ---
 
 ## Co jest w folderach
 
-| Folder        | Faza | Status | Co zawiera |
-|---------------|------|--------|------------|
-| [`vectorizer/`](./vectorizer/) | 1 | ✅ działa | **Vectorizer** — FastAPI, zamienia tekst na wektor 384-wym. (MiniLM, ONNX) |
-| [`gateway/`](./gateway/) | 1–2 | ✅ działa | **Search Gateway** — publiczne API `/search` (bramki + alfa) + control-plane `/admin/*` (merchanci, klucze, indeks-per-merchant) |
-| [`engine/`](./engine/)   | 1 | ✅ działa | Warstwa silnika: konfiguracja indeksu Meili + ewaluacja jakości |
-| `indexer/`    | 3 | ⏳ pusty | **Sync Worker** (Redis + RQ) — self-service indexing feedów |
-| `panel/`      | 4 | ⏳ pusty | Panel klienta — konfiguracja, merchandising, analityka |
+| Folder | Faza | Status | Co zawiera |
+|--------|------|--------|------------|
+| [`core/`](./core/)   | 1–2 | ✅ działa | **Rdzeń** — obraz `search-core` w rolach `gateway` / `embed` / `worker` + narzędzia dev/QA (`core/tools/`) |
+| [`infra/`](./infra/) | 1   | ✅ działa | **Warstwa deploymentu** — init Meili; w Fazie 7 dojdzie `install.sh` i compose produkcyjny |
+| `panel/` | 4 | ⏳ pusty | Panel klienta (PHP/Symfony, obraz `search-panel`) — konfiguracja, merchandising, analityka |
 
-### `vectorizer/` — Vectorizer (Faza 1) ✅
+### `core/` — rdzeń, jeden obraz w trzech rolach ✅
 
-Bezstanowy serwis FastAPI; jedno zadanie: **tekst → wektor 384-wym.** Skaluje się
-poziomo (repliki). Inference **wyłącznie na ONNX Runtime** dla obu ścieżek — PyTorch
-jest używany *tylko przy budowie obrazu* (eksport do ONNX), nie w runtime. Szczegóły:
-[`vectorizer/README.md`](./vectorizer/README.md).
+| Rola | Co robi | Port |
+|------|---------|------|
+| `gateway` | publiczne API `/search` + control-plane `/admin/*` | 8080 → 8000 |
+| `embed` | tekst → wektor 384-wym. (MiniLM, ONNX Runtime) | 8081 → 8000 |
+| `worker` | konsument kolejki ingestu (Faza 3, dziś czeka na kolejce) | — |
 
-```
-vectorizer/
-├── app/
-│   ├── main.py        # FastAPI: /embed/query, /embed/batch, /health (lifespan = warm-up)
-│   ├── model.py       # Embedder: ONNX Runtime + tokenizer + mean pooling + norm. L2 (numpy)
-│   ├── schemas.py     # Pydantic: Query/Batch request/response, Health
-│   └── config.py      # ustawienia z env (dim, max_seq, max_batch, wątki ORT)
-├── scripts/
-│   ├── export_onnx.py # BUILD-TIME: eksport MiniLM → ONNX (optimum + torch)
-│   └── bench.py       # pomiar latencji p50/p95/p99 (osiągnięto p50 ≈ 7 ms na CPU)
-├── Dockerfile         # multi-stage: builder (torch+optimum) → runtime (tylko onnxruntime)
-├── requirements.txt        # runtime: onnxruntime, transformers, numpy, fastapi
-└── requirements-build.txt  # build-time: torch (CPU), optimum
-```
+Rolę wybiera argument uruchomienia (`docker run search-core gateway`), obsługiwany
+przez `core/entrypoint.sh`. Pełny opis struktury, endpointów i zmiennych
+środowiskowych: [`core/README.md`](./core/README.md).
 
-- Endpointy: `POST /embed/query` (gorąca ścieżka, woła gateway) · `POST /embed/batch`
-  (zimna ścieżka, docelowo woła indexer z Fazy 3) · `GET /health` (sonda gotowości).
-- Ścieżki API celowo zostają `/embed/*` — to nazwa *operacji* (embedding), niezależna
-  od nazwy serwisu.
-- Model `paraphrase-multilingual-MiniLM-L12-v2` jest **wbudowany w obraz** podczas
-  budowy → runtime działa offline.
-
-### `gateway/` — Search Gateway (Faza 1) ✅
-
-Jedyny publiczny punkt wejścia. Spina Vectorizer i Meilisearch w jedno API
-`/search` z parametrem alfa i bramkami keyword/hybrid. Klient nie widzi, jaki silnik
-stoi pod spodem (warstwa abstrakcji). Szczegóły: [`gateway/README.md`](./gateway/README.md).
-
-```
-gateway/
-├── app/
-│   ├── main.py        # FastAPI: POST /search (bramki→embed→hybrid→czysty JSON), /health
-│   ├── gates.py       # bramki decyzyjne: SKU/EAN i <3 słowa → keyword-only
-│   │                  #   (rozróżnia kody od wymiarów: "90x90", "156mm", "1/2" to NIE kody)
-│   ├── clients.py     # klienci httpx do Vectorizera i Meilisearch
-│   ├── schemas.py     # Pydantic: SearchRequest (walidacja+whitelist filtrów), SearchResponse…
-│   ├── config.py      # ustawienia z env (URL-e zależności, alfa, próg słów, ADMIN_API_KEY)
-│   │                  # --- Faza 2 (multi-tenancy + auth) ---
-│   ├── admin.py       # control-plane /admin/*: onboarding merchantów, wydawanie kluczy
-│   ├── auth.py        # klucz API → merchant (routing /search po merchant.index_uid)
-│   ├── merchants.py   # cykl życia: create/delete merchanta, issue_api_key
-│   ├── provisioning.py# tworzenie/kasowanie indeksu-per-merchant w Meili
-│   ├── models.py      # SQLAlchemy: Merchant, ApiKey
-│   ├── keys.py        # generowanie + hash (SHA-256) kluczy API
-│   └── db.py          # async PostgreSQL (asyncpg)
-├── Dockerfile
-└── requirements.txt   # fastapi, httpx, sqlalchemy, asyncpg
-```
-
-- `score` jest znormalizowane, `_vectors`/`_rankingScore` odcięte — klient dostaje
-  czysty `ProductHit`.
-- Embed zapytania wołany **tylko** gdy `semantic_ratio > 0` (oszczędność latencji;
-  keyword działa nawet, gdy Vectorizer jest niedostępny).
+- **Dlaczego jeden obraz:** wszystkie role jadą pod tym samym tagiem `vX.Y.Z`, więc
+  u klienta nie ma jak rozjechać się wersjami gatewaya i workera (wzorzec „one image,
+  many roles"). Koszt: model ONNX leży w obrazie także dla ról, które go nie ładują.
 - **Faza 2:** każdy merchant ma własny indeks (`merchant_{id}_products`); `/search`
   wymaga klucza API i routuje po nim do właściwego indeksu (pełna izolacja danych).
   Walidacja `SearchRequest` (Pydantic): `query` przycinane/niepuste/≤512 znaków,
   górny `limit`, whitelist pól filtra — nieprawidłowe żądanie → `422`. **Bez** rate
   limitingu (świadoma decyzja).
+- `core/tools/` — narzędzia **dev/QA** (ewaluacja jakości, benchmark latencji, weryfikacja izolacji).
+  Nie wchodzą do obrazu; u klienta nie mają czego robić.
 
-### `engine/` — warstwa silnika wyszukiwania (Faza 1) ✅
+### `infra/` — warstwa deploymentu ✅
 
-Skrypty wokół silnika Meilisearch: konfiguracja indeksu i pomiar jakości.
-Czyste skrypty (głównie biblioteka standardowa), uruchamiane z hosta, czytają `.env`.
+`infra/meili/` trzyma idempotentny init indeksu (`setup_index.py` + deklaratywne
+`settings.json`): `searchableAttributes` (title > description),
+`filterableAttributes` (brand, category, price, availability), `sortableAttributes`
+(price), embedder „user-provided" (384 wym.). Nazwa indeksu jest **argumentem
+pozycyjnym** — od Fazy 2 indeksy są per merchant.
 
-```
-engine/
-├── meili/
-│   ├── setup_index.py  # idempotentnie tworzy indeks `products` + ustawienia
-│   ├── settings.json   # deklaratywne ustawienia: searchable/filterable/sortable + embedder
-│   └── README.md       # schemat dokumentu + przykład zapytania hybrid
-└── eval/
-    ├── queries.py      # 52 zapytania testowe PL w 5 kategoriach
-    └── run_eval.py     # porównanie hybrid vs keyword obok siebie (ocena ręczna)
-```
+Folder celowo **nie zawiera kodu aplikacji** — jest przygotowany pod `git subtree
+split` do publicznego repo instalatora (Faza 7). Szczegóły:
+[`infra/README.md`](./infra/README.md).
 
-- `engine/meili/` — konfiguracja indeksu: `searchableAttributes` (title > description),
-  `filterableAttributes` (brand, category, price, availability), `sortableAttributes`
-  (price), embedder w trybie „user-provided" (384 wym.).
-- `engine/eval/` — ewaluacja **jakościowa** (na oko). Rygorystyczne metryki
-  (precision@k, nDCG, sweep alfy) to dług przeniesiony do Fazy 4.
-
-> **Initial import katalogu** robił wcześniej jednorazowy loader (`load_ceneo.py`),
-> od tego czasu usunięty. Produkcyjny ingest feedów (parse → batch-embed → upsert)
-> powstanie jako worker w `indexer/` (Faza 3).
+> **Ingest katalogu:** jednorazowy loader (`load_ceneo.py`) został usunięty.
+> Produkcyjny ingest feedów (mapowanie → batch-embed → upsert) powstaje w Fazie 3
+> jako **rola `worker`** wspólnego obrazu — nie osobny serwis.
 
 ---
 
@@ -153,7 +108,7 @@ engine/
 
 - Docker Engine + `docker compose` (plugin v2)
 - ~3–4 GB RAM dostępne dla Dockera (Meilisearch jest lekki)
-- Python 3 na hoście (do skryptów `engine/`: setup indeksu, eval)
+- Python 3 na hoście (do skryptów `infra/meili/` i `core/tools/`)
 - (opcjonalnie) `make` dla skrótów
 
 ## Jak odpalić lokalnie
@@ -161,14 +116,15 @@ engine/
 ```bash
 # 1. Skonfiguruj sekrety
 cp .env.example .env
-# uzupełnij MEILI_MASTER_KEY, POSTGRES_USER, POSTGRES_PASSWORD
-# master key:  openssl rand -base64 32
+# uzupełnij MEILI_MASTER_KEY, POSTGRES_USER, POSTGRES_PASSWORD, ADMIN_API_KEY
+# klucze:  openssl rand -base64 32
 
-# 2. Zbuduj obrazy (pierwszy build vectorizera pobiera i eksportuje model do ONNX — chwilę trwa)
+# 2. Zbuduj obraz search-core
+#    (pierwszy build pobiera i eksportuje model do ONNX — chwilę trwa)
 make build
 
-# 3. Wstań środowisko
-make up           # albo: docker compose up -d
+# 3. Wstań środowisko (gateway + embed + worker + Meili/Redis/Postgres)
+make up
 
 # 4. Skonfiguruj indeks Meilisearch
 make meili-setup
@@ -176,10 +132,6 @@ make meili-setup
 # 5. Status
 make ps
 ```
-
-> **Ładowanie katalogu:** jednorazowy loader został usunięty — produkcyjny ingest
-> feedów powstanie jako worker w `indexer/` (Faza 3). Do czasu jego implementacji
-> przykłady wyszukiwania poniżej zakładają **już zapełniony indeks**.
 
 ## Szybka weryfikacja
 
@@ -191,10 +143,10 @@ docker compose exec redis redis-cli ping             # -> PONG
 # Postgres:
 docker compose exec postgres pg_isready              # -> accepting connections
 
-# Vectorizer — model załadowany?
+# Rola embed — model załadowany?
 curl -s http://localhost:8081/health                 # -> {"status":"ok","model_loaded":true,"dim":384}
 
-# Gateway — wyszukiwanie hybrid (fraza opisowa ≥3 słowa):
+# Rola gateway — wyszukiwanie hybrid (fraza opisowa ≥3 słowa):
 #   UWAGA (Faza 2): /search wymaga klucza API merchanta (bez niego → 401).
 #   Klucz uzyskasz przez /admin/merchants — patrz „Multi-merchant" niżej.
 curl -s http://localhost:8080/search \
@@ -233,9 +185,9 @@ Pełna izolacja danych między merchantami jest weryfikowana automatycznie:
 make verify-isolation
 ```
 
-Skrypt (`engine/verify_isolation.py`) zakłada drugiego merchanta na **świeżym**
+Skrypt (`core/tools/verify_isolation.py`) zakłada drugiego merchanta na **świeżym**
 indeksie, zasila go produktami z **innej domeny** (rowery/narzędzia/AGD, z prawdziwymi
-wektorami z Vectorizera) i krzyżowo sprawdza, że **klucz A nigdy nie zwraca produktów
+wektorami z roli `embed`) i krzyżowo sprawdza, że **klucz A nigdy nie zwraca produktów
 B ani odwrotnie** — ten sam string daje rozłączne zbiory wyników per klucz. Na końcu
 sprząta drugiego merchanta (kasuje tylko jego własny indeks, nie współdzielony `products`).
 
@@ -243,7 +195,7 @@ sprząta drugiego merchanta (kasuje tylko jego własny indeks, nie współdzielo
 
 | Komenda            | Opis                                              |
 |--------------------|---------------------------------------------------|
-| `make build`       | Zbuduj obrazy (vectorizer eksportuje model do ONNX) |
+| `make build`       | Zbuduj obraz `search-core` (eksport modelu do ONNX) |
 | `make up`          | Wstań serwisy w tle                               |
 | `make down`        | Zatrzymaj serwisy (wolumeny zostają)              |
 | `make logs`        | Podążaj za logami                                 |
@@ -252,22 +204,25 @@ sprząta drugiego merchanta (kasuje tylko jego własny indeks, nie współdzielo
 | `make meili-setup` | Skonfiguruj indeks Meilisearch (idempotentne)     |
 | `make meili-show`  | Pokaż aktualne ustawienia indeksu                 |
 | `make eval`        | Ewaluacja jakości: hybrid vs keyword na zapytaniach PL |
+| `make bench`       | Pomiar latencji roli `embed` (p50/p95/p99)        |
 | `make verify-isolation` | Weryfikacja izolacji multi-merchant (Faza 2)  |
 | `make reset`       | **Skasuj wolumeny** (czysty start od zera)        |
 
 ## Porty (wszystkie tylko `127.0.0.1`)
 
-| Serwis      | Port  | Uwaga                                        |
-|-------------|-------|----------------------------------------------|
-| gateway     | 8080  | jedyny docelowo publiczny punkt wejścia      |
-| vectorizer  | 8081  | wystawiony lokalnie tylko do testów/benchmarku |
-| meilisearch | 7700  | nigdy nie wystawiany publicznie              |
-| redis       | 6379  | —                                            |
-| postgres    | 5432  | —                                            |
+| Serwis (rola) | Port  | Uwaga                                          |
+|---------------|-------|------------------------------------------------|
+| gateway       | 8080  | jedyny docelowo publiczny punkt wejścia        |
+| embed         | 8081  | wystawiony lokalnie tylko do testów/benchmarku |
+| worker        | —     | nie serwuje HTTP (konsument kolejki)           |
+| meilisearch   | 7700  | nigdy nie wystawiany publicznie                |
+| redis         | 6379  | —                                              |
+| postgres      | 5432  | —                                              |
 
 ## Bezpieczeństwo
 
 - Porty bindowane wyłącznie do `127.0.0.1` — nic nie wychodzi na zewnątrz hosta.
+  W trybie self-hosted TLS i reverse proxy należą do klienta (patrz „Faza 7").
 - Meilisearch nigdy nie jest wystawiany publicznie — jedyny publiczny punkt
-  (docelowo) to API Gateway.
+  (docelowo) to rola `gateway`.
 - Sekrety tylko w `.env` (ignorowane przez Git).

@@ -1,0 +1,22 @@
+# Zależności RUNTIME rdzenia `search-core` — WSPÓLNE dla wszystkich ról
+# (`gateway` | `embed` | `worker`). Jeden obraz = jedna lista; rola nieużywająca
+# pakietu po prostu go nie importuje. PyTorcha tu NIE MA — inference robi
+# wyłącznie ONNX Runtime (torch żyje tylko w stage'u builder, patrz Dockerfile).
+
+# Wspólne: HTTP w obie strony (rola embed serwuje, gateway/worker wołają).
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+httpx==0.28.1
+
+# Rola gateway (+ worker w Fazie 3): control-plane merchantów w Postgresie.
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+
+# Rola embed: inference ONNX + tokenizer (transformers bez backendu torch/tf)
+# + numpy do mean poolingu i normalizacji L2.
+onnxruntime==1.20.1
+transformers==4.46.3
+numpy==2.1.3
+
+# Rola worker (Faza 3): kolejka jobów ingestu na Redisie.
+rq==2.10.0
