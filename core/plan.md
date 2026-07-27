@@ -1,16 +1,14 @@
 # Plan — rdzeń wyszukiwania (fazy 0–3)
 
-> Wydzielone z głównego [`plan.md`](../plan.md), który trzyma teraz **zasady przekrojowe**
-> (obowiązują też tutaj), dema/GTM i notatki techniczne. Pozostałe obszary mają własne
-> plany: [`panel/plan.md`](../panel/plan.md), [`infra/plan.md`](../infra/plan.md).
+> Zasady przekrojowe obowiązujące ten plan: [`plan.md`](../plan.md).
+> Pozostałe obszary: [`panel/plan.md`](../panel/plan.md), [`infra/plan.md`](../infra/plan.md).
 
 **Zakres:** obraz `search-core` i wszystko, co w nim żyje — role `gateway`, `embed`, `worker`
 (patrz [`README.md`](./README.md)) — plus lokalne środowisko, na którym się to rozwija,
 i mierzalna jakość wyszukiwania.
 
 **Stan:** fazy 0–2 zrobione i zwalidowane (katalog Ceneo 89k, izolacja merchantów
-potwierdzona). Rdzeń scalony w jeden obraz wielu ról — to było wykonanie zapisane
-w [`infra/plan.md`](../infra/plan.md). **Następna jest Faza 3.**
+potwierdzona), rdzeń scalony w jeden obraz wielu ról. **Następna jest Faza 3.**
 
 ---
 
@@ -114,12 +112,12 @@ w [`infra/plan.md`](../infra/plan.md). **Następna jest Faza 3.**
 **Cel:** klient sam definiuje, jak mapować swój XML na nasz schemat, i pushuje paczki produktów do indeksacji — bez Twojej ręcznej pracy i bez sztywnego formatu feedu.
 **Ryzyko: OPERACYJNE** — to walidujemy wcześnie. Bez tego onboarding nie skaluje się dla małego zespołu.
  
-> **Zasada projektowa:** silnik mapowania jest rdzeniem; formaty (Ceneo, Google, Magento)
+> **Zasada projektowa:** silnik mapowania jest rdzeniem; formaty (Ceneo, Google Shopping, własny XML klienta)
 > to tylko **zapisane profile** nad tym samym silnikiem, nie osobne parsery. Jedna maszyna
 > mapująca → wiele konfiguracji. Worker zawsze konsumuje już zmapowane rekordy (JSON
 > wewnętrzny) — parsowanie+mapowanie XML to etap wstępny produkujący ten JSON. Dzięki
-> temu push gotowego JSON-a jest „za darmo" — i to jedyna droga integracji, odkąd
-> moduł Magento wypadł z zakresu (patrz „Fazy 5 i 6 — USUNIĘTE").
+> temu push gotowego JSON-a jest „za darmo" — i to główna droga integracji, bo pluginów
+> do platform sklepowych nie utrzymujemy (zasada przekrojowa).
 
 > **Zakres v1:** wejście to **XML i JSON**. **CSV/TSV poza zakresem v1** — silnik
 > adresuje pola przez XPath (XML-specyficzny); CSV wymagałby osobnego trybu kolumnowego,
@@ -143,8 +141,9 @@ w [`infra/plan.md`](../infra/plan.md). **Następna jest Faza 3.**
 - [ ] Walidacja zmapowanych rekordów względem wewnętrznego schematu (wymagane: `id`, `title`) — brak → pominięcie z powodem, nie crash
 - [ ] Szablon `embed_text` steruje, co trafia do wektora (domyślnie `title` + `description`; może referować pola własne)
 ### Pola własne (custom attributes / fields)
-> Magento B2B żyje atrybutami EAV (rozmiar, napięcie, materiał, gwarancja…). Klient musi
-> móc mapować **dowolne** pola, nie tylko schemat rdzeniowy. Bez facet-UI (zwracamy
+> Katalogi B2B żyją atrybutami technicznymi (rozmiar, napięcie, materiał, gwarancja…),
+> a każdy sklep ma inny ich zestaw. Klient musi móc mapować **dowolne** pola, nie tylko
+> schemat rdzeniowy. Bez facet-UI (zwracamy
 > produkty + grupy marek/kategorii) atrybut pomaga w wyszukiwaniu **tylko** wtedy, gdy
 > jego treść jest dopasowywalna jako tekst — surowe `filterable` bez facetu i bez
 > parsowania intencji nie daje nic dla discovery.
@@ -181,7 +180,7 @@ w [`infra/plan.md`](../infra/plan.md). **Następna jest Faza 3.**
 - [ ] `/search` w jednym zapytaniu do Meili (`facets: ["brand","category"]` + `maxValuesPerFacet` na limit/sortowanie wartości) zwraca `hits` (produkty) **+** `brands` **+** `categories` (rozkład wśród trafionych produktów)
 - [ ] (Późniejsze) osobne indeksy `brands`/`categories` + multi-search — gdy marka/kategoria ma być trafiana po własnej nazwie/synonimie (autouzupełnianie bytów), nie tylko jako rozkład wyników
 ### Predefiniowane presety (późniejszy pod-etap)
-- [ ] Profile **Ceneo**, **Google Merchant (RSS `g:`)**, **Magento** jako gotowe konfiguracje nad silnikiem mapowania (nie osobny kod)
+- [ ] Profile **Ceneo**, **Google Merchant (RSS `g:`)** i eksportów popularnych platform sklepowych jako gotowe konfiguracje nad silnikiem mapowania (nie osobny kod)
 - [ ] Wybór presetu w panelu → prewypełniony profil mapowania do edycji
 ### Tryb wtórny: feed pull z URL (opcjonalnie, po push)
 - [ ] **Feed pull** — pobieranie pliku z URL wg harmonogramu (co X godzin), ten sam silnik mapowania + worker
@@ -198,8 +197,7 @@ w [`infra/plan.md`](../infra/plan.md). **Następna jest Faza 3.**
  
 ## Jakość wyszukiwania — rygorystyczna ewaluacja (dług z Fazy 1)
 
-> Był to pod-etap Fazy 4 (panel); **należy do rdzenia**, bo dotyczy jakości silnika,
-> nie UI. Narzędzia: [`tools/`](./tools/) (`make eval`).
+> Dotyczy jakości silnika, nie UI. Narzędzia: [`tools/`](./tools/) (`make eval`).
 
 > Walidacja Fazy 1 była jakościowa („na oko", bez metryk). To są kroki, by
 > jakość stała się **mierzalna** — podstawa pod strojenie alfy i argument sprzedażowy.

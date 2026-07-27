@@ -1,8 +1,9 @@
 # Plan wdrożenia — silnik wyszukiwania hybrydowego dla e-commerce (PL)
  
 > Dokument roboczy. Wdrożenie zaczyna się **lokalnie** (Docker / docker-compose), faza po fazie.
-> Nisza docelowa: **Magento 2 / Hyva**, segment B2B. Wyróżnik: jakość hybrid PL + merchandising + self-service onboarding.
-> Integracja po stronie klienta przez API — moduł Magento i komponent Hyva są **poza zakresem** (patrz „Fazy 5 i 6 — USUNIĘTE").
+> Nisza docelowa: sklepy e-commerce z katalogami PL, segment B2B — **niezależnie od platformy**.
+> Wyróżnik: jakość hybrid PL + merchandising + self-service onboarding. Integracja przez **REST API**
+> po stronie klienta; rozwiązanie jest uniwersalne, nie pisane pod jeden sklep.
 > Stack rdzenia: **Meilisearch** (hybrid keyword + wektory, embeddery „user-provided") · **FastAPI** · **sentence-transformers (MiniLM, CPU)** · **Redis** · **PostgreSQL**.
 >
 > **Uwaga o wyborze silnika:** na start jedziemy na Meilisearch (Rust, lekki, ułamek RAM OpenSearcha, hybrid + facety out-of-the-box). Świadomie rezygnujemy z głębokiego tuningu fuzji i zaawansowanego merchandisingu, które daje OpenSearch. **Bramka decyzyjna po Fazie 1 / pracach nad panelem:** jeśli jakość lub potrzeby merchandisingu przerosną Meilisearch → migracja na OpenSearch. Embeddingi liczymy sami (rola `embed` + ONNX), Meilisearch dostaje gotowe wektory — dzięki temu sam silnik jest wymienny bez ruszania warstwy embeddingu.
@@ -14,11 +15,11 @@
 Ten plik trzyma **zasady przekrojowe** (obowiązują wszędzie), wątek dem/GTM i notatki
 techniczne. Roadmapy trzech obszarów mieszkają przy kodzie, który opisują:
 
-| Plan | Zakres | Dawniej |
-|------|--------|---------|
-| [`core/plan.md`](./core/plan.md) | Rdzeń: środowisko lokalne, silnik hybrid, multi-merchant, ingest, jakość wyszukiwania | Fazy 0–3 |
-| [`panel/plan.md`](./panel/plan.md) | Panel klienta: konfiguracja wyszukiwania, merchandising, analityka | Faza 4 |
-| [`infra/plan.md`](./infra/plan.md) | Dystrybucja obrazów, CI/release, `install.sh`, operacje produkcyjne | Faza 7 |
+| Plan | Zakres |
+|------|--------|
+| [`core/plan.md`](./core/plan.md) | Rdzeń: środowisko lokalne, silnik hybrid, multi-merchant, ingest, jakość wyszukiwania |
+| [`panel/plan.md`](./panel/plan.md) | Panel klienta: konfiguracja wyszukiwania, merchandising, analityka |
+| [`infra/plan.md`](./infra/plan.md) | Dystrybucja obrazów, CI/release, `install.sh`, operacje produkcyjne |
 
 Zasady przekrojowe poniżej **obowiązują we wszystkich trzech** — decyzje bazowe (dwa obrazy /
 jedna wersja, monorepo, rejestr, model biznesowy, tryby wdrożenia) zostają tutaj, ich wykonanie
@@ -48,27 +49,11 @@ jest w tamtych plikach.
 - [x] **`image: ${REGISTRY}/...` jako zmienna, nie hardcode** — od teraz (dev compose: `${REGISTRY:-local}/search-core:${VERSION:-dev}`). Migracja rejestru = jedna linijka. Compose produkcyjny robi `pull`; `build:` zostaje w `docker-compose.override.yml` (dev).
 - [ ] **Rejestr: start GHCR** (kod na GitHubie, obraz obok, CI pushuje natywnie, dostęp per klient przez token). Brak płatności → unieważnienie tokenu → klient nie pobierze nowej wersji. Migracja na **Harbor** dopiero gdy zarządzanie dostępem per klient zaboli (robotic accounts).
 - [ ] **Model biznesowy: płatność za dostęp do aktualizacji, nie za prawo działania.** Świadoma rezygnacja z licencji runtime (rejestr egzekwuje tylko „rok aktualizacji", nie „rok działania" — obraz raz pobrany działa wiecznie). Klient bez odnowienia = zamrożony na ostatnim obrazie. Ochrona = **prywatny rejestr (bramka pobrania) + EULA (bramka prawna)**. Licencję runtime dokładamy dopiero, gdy nadużycia realnie zabolą.
+- [ ] **Bez pluginów i modułów do platform sklepowych.** Klient integruje się przez REST API (`/search` + ingest) — my nie utrzymujemy kodu wewnątrz cudzego sklepu. Trzyma rozwiązanie uniwersalnym i zdejmuje z nas cykl wydawniczy obcej platformy.
+- [ ] **Bez billingu w produkcie** (płatności, plany, trial, faktury). Rozliczenie poza systemem; dostęp do aktualizacji egzekwuje prywatny rejestr.
 - [ ] **Dwa tryby wdrożenia:** **SaaS** (my hostujemy — klient dostaje klucz API i woła `/search` z własnej integracji, instalatora nie dotyka) i **self-hosted** (klient hostuje — repo, `install.sh`, własne proxy, dostęp do rejestru). Roadmapa techniczna obsługuje oba; różnice deploymentowe rozdzielone jawnie.
 ---
  
-## Fazy 5 i 6 — USUNIĘTE (decyzja 2026-07-27)
-
-> **Nie robimy modułów ani pluginów** (moduł Magento 2, komponent Hyva, push API jako
-> ich fundament) — *na razie*; temat może wrócić, treść jest w historii gita
-> (`git show 80eeeff^:plan.md`). **Rezygnujemy z billingu** (płatności, plany, trial,
-> faktury) — to decyzja, nie odłożenie.
->
-> Co z tych faz **przeżyło i gdzie jest**: operacje produkcyjne (backupy Meili/PG,
-> monitoring, TLS + serwer w trybie SaaS) → [`infra/plan.md`](./infra/plan.md); strona
-> produktowa i onboarding pierwszego klienta → **Dema i materiały GTM** (niżej). Push API z Fazy 5 skasowane jako
-> zbędne — `POST /ingest` z Fazy 3 ([`core/plan.md`](./core/plan.md)) pokrywa upsert i usuwanie paczek.
->
-> Numeracja pozostałych faz **bez zmian** — jest cytowana w README, commitach i notatkach;
-> przenumerowanie kosztowałoby więcej niż luka. Fazy 0–4 i 7 nie zniknęły, tylko wyprowadziły
-> się do własnych plików (patrz „Gdzie jest co" na początku).
-
----
-
 ## Dema i materiały GTM (wątek równoległy, nieblokujący roadmapy)
 
 **Cel:** materiały sprzedażowe/lead-magnety pokazujące przewagę silnika. Wątek **równoległy** do
@@ -82,12 +67,12 @@ celu, koszcie i momencie w czasie — świadomie rozdzielone.
 > demo. To są ochrony przed zasobami, nie miarkowanie ruchu. Jeśli kiedyś realnie zaboli
 > abuse — wrócimy do tematu, nie wcześniej.
 
-### Demo A — film porównawczy: natywne Magento/PrestaShop vs nasz silnik
+### Demo A — film porównawczy: natywna wyszukiwarka sklepu vs nasz silnik
 > Asset **sprzedażowy**, nie produkt. Film, bo: uczciwe live-demo wymaga postawienia realnych
 > instancji z tym samym katalogiem (kruche), a film pozwala uczciwie dobrać reprezentatywne
 > zapytania. **Można nagrać już teraz** — silnik działa na realnym katalogu Ceneo 89k, nie
 > wymaga Fazy 3 ani panelu.
-- [ ] Postawić PrestaShop/Magento demo z katalogiem zbliżonym do Ceneo (armatura) — ten sam zbiór produktów po obu stronach
+- [ ] Postawić demo sklepu (dowolna platforma, np. PrestaShop) z katalogiem zbliżonym do Ceneo (armatura) — ten sam zbiór produktów po obu stronach
 - [ ] Dobrać zestaw zapytań pokazujących przewagę: synonimy, literówki/brak diakrytyków, intencyjne (np. „gdzie usiąść w toalecie"→deska sedesowa — zwalidowane w Fazie 1)
 - [ ] **Uczciwość porównania = warunek konieczny**: ten sam katalog, natywne wyszukiwarki w konfiguracji domyślnej, jawnie powiedziane jakie. Ustawka wykryta = utrata wiarygodności
 - [ ] Nagranie side-by-side + montaż; wersja krótka (social) + dłuższa (strona produktowa)
@@ -104,9 +89,8 @@ celu, koszcie i momencie w czasie — świadomie rozdzielone.
 - [ ] (Opcjonalnie) suwak alfa na żywo, by pokazać hybrid vs keyword na własnych danych
 
 ### Materiały i pierwszy klient
-> Przeniesione z usuniętej Fazy 6 (część go-to-market, nie billing).
-- [ ] Strona produktowa z naciskiem na niszę Magento/Hyva
-- [ ] Dokumentacja integracji: jak podłączyć `/search` bez naszego modułu (klucz API, przykłady zapytań)
+- [ ] Strona produktowa z naciskiem na jakość wyszukiwania PL i self-service onboarding
+- [ ] Dokumentacja integracji: jak podłączyć `/search` z dowolnego sklepu (klucz API, przykłady zapytań)
 - [ ] Onboarding pierwszego płacącego klienta
 
 ### Sekwencja

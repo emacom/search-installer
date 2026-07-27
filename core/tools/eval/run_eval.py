@@ -68,11 +68,12 @@ def main() -> None:
         xs = sorted(xs)
         return xs[min(len(xs) - 1, int(len(xs) * p))]
 
-    print(f"\n{'='*78}\n## Czas wyszukiwania (latencja /search, {len(hyb_times)} zapytań)\n{'='*78}")
-    print(f"  HYBRID  (embed+meili): p50={pct(hyb_times,0.5):.0f}ms  "
-          f"p95={pct(hyb_times,0.95):.0f}ms  max={max(hyb_times):.0f}ms")
-    print(f"  KEYWORD (sam meili)  : p50={pct(kw_times,0.5):.0f}ms  "
-          f"p95={pct(kw_times,0.95):.0f}ms  max={max(kw_times):.0f}ms")
+    rule = "=" * 78
+    print(f"\n{rule}\n## Czas wyszukiwania (latencja /search, {len(hyb_times)} zapytań)\n{rule}")
+    print(f"  HYBRID  (embed+meili): p50={pct(hyb_times, 0.5):.0f}ms  "
+          f"p95={pct(hyb_times, 0.95):.0f}ms  max={max(hyb_times):.0f}ms")
+    print(f"  KEYWORD (sam meili)  : p50={pct(kw_times, 0.5):.0f}ms  "
+          f"p95={pct(kw_times, 0.95):.0f}ms  max={max(kw_times):.0f}ms")
 
 
 if __name__ == "__main__":

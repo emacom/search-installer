@@ -56,6 +56,7 @@ core/
 │                       #   jedyny skrypt wołany z Dockerfile'a (stage builder)
 ├── entrypoint.sh       # dispatch ról + miejsce na wspólny pre-flight
 ├── Dockerfile          # multi-stage: builder (torch+optimum) → runtime (bez torcha)
+├── .flake8             # config flake8 dla całego kodu Pythona (`make lint`)
 ├── requirements.txt        # runtime, wspólny dla ról
 └── requirements-build.txt  # build-time: torch (CPU), optimum
 ```

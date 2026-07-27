@@ -1,12 +1,11 @@
-# Plan — Panel klienta (dawna Faza 4)
+# Plan — Panel klienta
 
-> Wydzielone z głównego [`plan.md`](../plan.md), który trzyma **zasady przekrojowe**
-> (obowiązują też tutaj), dema/GTM i notatki techniczne. Pozostałe obszary:
-> [`core/plan.md`](../core/plan.md) (rdzeń), [`infra/plan.md`](../infra/plan.md) (dystrybucja).
+> Zasady przekrojowe obowiązujące ten plan: [`plan.md`](../plan.md).
+> Pozostałe obszary: [`core/plan.md`](../core/plan.md), [`infra/plan.md`](../infra/plan.md).
 
 **Cel:** warstwa, która różnicuje od „samego API". To jest **produkt**, nie dodatek.
 **Ryzyko: INŻYNIERYJNE** — wykonalne, znane wzorce.
-**Zależności:** Faza 2 (merchanci + klucze API) i Faza 3 (statusy importów do pokazania) — [`core/plan.md`](../core/plan.md).
+**Zależności:** merchanci + klucze API oraz statusy importów — [`core/plan.md`](../core/plan.md).
 
 **Runtime:** PHP/Symfony, osobny obraz `search-panel` wydawany pod tym samym tagiem
 `vX.Y.Z` co `search-core` (decyzja przekrojowa w głównym planie). Panel **nie jest**
@@ -46,7 +45,7 @@ rolą rdzenia — inny runtime, osobny obraz.
 
 ---
 
-## Otwarte rozstrzygnięcia (z sesji dystrybucyjnej)
+## Otwarte rozstrzygnięcia
 
 Runtime PHP/Symfony jest **potwierdzony** (skill-fit; alternatywa „panel jako 4. rola
 rdzenia w Pythonie" była rozważona i odrzucona — nie wracamy bez nowego powodu).

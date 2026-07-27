@@ -97,7 +97,11 @@ B_PRODUCTS = [
      "description": "Automatyczny młynek, spienianie mleka, 15 barów.",
      "brand": "DeLonghi", "category": "AGD", "price": 1799.0, "availability": "in_stock"},
 ]
-EMBED_TEXT = lambda p: f"{p['title']}. {p['description']}"
+
+
+def embed_text(p: dict) -> str:
+    """Tekst, z którego liczymy wektor produktu — jak w ingeście."""
+    return f"{p['title']}. {p['description']}"
 
 
 def main() -> int:
@@ -105,14 +109,16 @@ def main() -> int:
     admin_key = env.get("ADMIN_API_KEY", "")
     meili_key = env.get("MEILI_MASTER_KEY", "")
     if not admin_key or not meili_key:
-        print("BŁĄD: brak ADMIN_API_KEY / MEILI_MASTER_KEY w .env"); return 2
+        print("BŁĄD: brak ADMIN_API_KEY / MEILI_MASTER_KEY w .env")
+        return 2
     admin_h = {"X-Admin-Key": admin_key}
 
     # --- Merchant A (seed na indeksie `products`) ---
     st, merchants = req("GET", f"{GATEWAY}/admin/merchants", headers=admin_h)
     a = next((m for m in merchants if m["index_uid"] == "products"), None)
     if not a:
-        print("BŁĄD: brak seed-merchanta na indeksie `products` (załóż go najpierw)."); return 2
+        print("BŁĄD: brak seed-merchanta na indeksie `products` (załóż go najpierw).")
+        return 2
     _, ak = req("POST", f"{GATEWAY}/admin/merchants/{a['id']}/keys", headers=admin_h)
     key_a = ak["plaintext"]
     print(f"Merchant A: id={a['id']} index={a['index_uid']}  klucz={key_a[:11]}…")
@@ -121,15 +127,17 @@ def main() -> int:
     st, resp = req("POST", f"{GATEWAY}/admin/merchants", headers=admin_h,
                    body={"name": "Test izolacji B", "plan": "trial"})
     if st != 201:
-        print(f"BŁĄD tworzenia B: {st} {resp}"); return 2
-    b = resp["merchant"]; key_b = resp["api_key"]["plaintext"]
+        print(f"BŁĄD tworzenia B: {st} {resp}")
+        return 2
+    b = resp["merchant"]
+    key_b = resp["api_key"]["plaintext"]
     print(f"Merchant B: id={b['id']} index={b['index_uid']}  klucz={key_b[:11]}…")
     assert b["index_uid"] != a["index_uid"], "B dostał ten sam indeks co A!"
 
     try:
         # --- Zasil indeks B (embedding z roli `embed` + upsert z wektorami) ---
         _, emb = req("POST", f"{EMBED}/embed/batch",
-                     body={"texts": [EMBED_TEXT(p) for p in B_PRODUCTS]})
+                     body={"texts": [embed_text(p) for p in B_PRODUCTS]})
         docs = [{**p, "_vectors": {"default": v}}
                 for p, v in zip(B_PRODUCTS, emb["vectors"])]
         st, task = req("POST", f"{MEILI}/indexes/{b['index_uid']}/documents",

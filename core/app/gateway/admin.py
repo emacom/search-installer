@@ -30,7 +30,9 @@ from .schemas import (
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
-async def require_admin(x_admin_key: str | None = Header(default=None, alias="X-Admin-Key")) -> None:
+async def require_admin(
+    x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
+) -> None:
     """Bramka admina: stały klucz z env. 503 gdy niewłączony, 401 gdy zły."""
     if not settings.admin_api_key:
         raise HTTPException(status_code=503, detail="Admin nieskonfigurowany.")

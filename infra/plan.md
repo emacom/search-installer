@@ -1,18 +1,17 @@
-# Plan — dystrybucja obrazów i instalacja (dawna Faza 7)
+# Plan — dystrybucja obrazów i instalacja
 
-> Wydzielone z głównego [`plan.md`](../plan.md) — roadmapa rdzenia jest w [`core/plan.md`](../core/plan.md).
 > **Decyzje bazowe** (dwa obrazy / jedna wersja, monorepo, rejestr, model biznesowy,
-> tryby wdrożenia) zostały w głównym planie jako **zasady przekrojowe** — tu jest ich
-> **wykonanie**. Panel: [`panel/plan.md`](../panel/plan.md).
+> tryby wdrożenia) są zasadami przekrojowymi w [`plan.md`](../plan.md) — tu jest ich
+> **wykonanie**. Pozostałe obszary: [`core/plan.md`](../core/plan.md), [`panel/plan.md`](../panel/plan.md).
 
 **Cel:** wydawanie dwóch obrazów pod jedną wersją i idempotentny instalator, który klient
 self-hosted uruchamia i aktualizuje jedną komendą.
 **Ryzyko: INŻYNIERYJNE/OPERACYJNE.**
-**Zależności:** Faza 2 (Alembic — wciąż `create_all`, [`core/plan.md`](../core/plan.md)), panel jako drugi obraz ([`panel/plan.md`](../panel/plan.md)).
+**Zależności:** migracje Alembic w rdzeniu (wciąż `create_all` — [`core/plan.md`](../core/plan.md)) i panel jako drugi obraz ([`panel/plan.md`](../panel/plan.md)).
 
 ---
 
-## Scalenie rdzenia w jeden obraz „core, wiele ról" (ZROBIONE — przed Fazą 3)
+## Scalenie rdzenia w jeden obraz „core, wiele ról" (ZROBIONE)
 > Decyzja: scalamy zanim powstanie worker — worker piszemy od razu jako rolę wspólnego obrazu, nie osobny serwis.
 > **Wykonane:** repo to `core/` (pakiet `app/` z podpakietami ról) + `infra/` + `panel/`; `vectorizer/`, `gateway/` i `indexer/` zniknęły. Została sama rola `worker` bez jobów — te są zakresem Fazy 3.
 > **Rozstrzygnięcia #1–3 (sesja dystrybucyjna):** dispatch przez `entrypoint.sh`; nazwy obrazów `search-core`/`search-panel`; worker woła rolę `embed` po sieci (nie liczy in-process).
@@ -41,7 +40,6 @@ self-hosted uruchamia i aktualizuje jedną komendą.
 - [ ] Produkcyjny `docker-compose.yml` (obrazy z rejestru, bez `build:`) + produkcyjny `.env.example` + gotowe bloki reverse proxy
 
 ## Operacje produkcyjne
-> Przeniesione z usuniętej Fazy 6 — nie miały nic wspólnego z billingiem.
 > Dotyczy głównie trybu **SaaS** (hosting u nas); w **self-hosted** TLS i reverse
 > proxy należą do klienta, a backupy robi `install.sh` + harmonogram u niego.
 - [ ] Przeniesienie z lokalnego Dockera na serwer (Hetzner / OVH PL) — **tylko SaaS**

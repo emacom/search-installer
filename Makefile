@@ -5,7 +5,7 @@ COMPOSE := docker compose
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build up down logs ps reset health meili-setup meili-show eval verify-isolation bench
+.PHONY: help build up down logs ps reset health meili-setup meili-show eval verify-isolation bench lint
 
 help: ## Pokaż dostępne komendy
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -43,6 +43,11 @@ bench: ## Pomiar latencji roli `embed` (cel: p50 15–30 ms)
 
 verify-isolation: ## Weryfikacja izolacji multi-merchant (Faza 2): klucz A nie widzi danych B
 	python3 core/tools/verify_isolation.py
+
+lint: ## Flake8 na kodzie Pythona (config: core/.flake8)
+	@# flake8 czyta config WYŁĄCZNIE z katalogu uruchomienia — stąd `cd core`.
+	@# Skrypty z infra/ lintujemy tą samą konfiguracją, podając je jako ścieżkę.
+	cd core && python3 -m flake8 . ../infra
 
 reset: ## UWAGA: zatrzymaj i SKASUJ wolumeny (czysty start)
 	$(COMPOSE) down -v

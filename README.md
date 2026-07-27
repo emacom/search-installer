@@ -1,7 +1,8 @@
 # Semantic Search — silnik wyszukiwania hybrydowego dla e-commerce
 
-Hybrydowa wyszukiwarka (**keyword + wektory**) jako SaaS, targetowana na niszę
-**Magento 2 / Hyva** (B2B). Plan wdrożenia jest rozdzielony: [`plan.md`](./plan.md) (zasady
+Hybrydowa wyszukiwarka (**keyword + wektory**) dla sklepów e-commerce z katalogami PL
+(segment B2B) — **niezależna od platformy**, integrowana przez REST API. Dostępna jako SaaS
+i self-hosted. Plan wdrożenia jest rozdzielony: [`plan.md`](./plan.md) (zasady
 przekrojowe, dema, notatki), [`core/plan.md`](./core/plan.md) (rdzeń, fazy 0–3),
 [`panel/plan.md`](./panel/plan.md) (panel klienta), [`infra/plan.md`](./infra/plan.md)
 (dystrybucja i instalacja).
@@ -206,6 +207,7 @@ sprząta drugiego merchanta (kasuje tylko jego własny indeks, nie współdzielo
 | `make health`      | Status healthchecków                              |
 | `make meili-setup` | Skonfiguruj indeks Meilisearch (idempotentne)     |
 | `make meili-show`  | Pokaż aktualne ustawienia indeksu                 |
+| `make lint`        | Flake8 na kodzie Pythona (config: `core/.flake8`) |
 | `make eval`        | Ewaluacja jakości: hybrid vs keyword na zapytaniach PL |
 | `make bench`       | Pomiar latencji roli `embed` (p50/p95/p99)        |
 | `make verify-isolation` | Weryfikacja izolacji multi-merchant (Faza 2)  |
