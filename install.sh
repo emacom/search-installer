@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-HEALTH_TIMEOUT=60
+HEALTH_TIMEOUT=120
 
 fail() {
     echo "ERROR: $1" >&2

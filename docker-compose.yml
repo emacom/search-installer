@@ -1,14 +1,62 @@
 services:
   gateway:
     image: ${REGISTRY}/search-core:${VERSION}
+    command: ["gateway"]
     restart: unless-stopped
     environment:
       INSTANCE_ID: ${INSTANCE_ID}
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
     ports:
       - "127.0.0.1:${GATEWAY_PORT}:8000"
+    depends_on:
+      embed:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
       interval: 5s
       timeout: 3s
       start_period: 10s
       retries: 5
+
+  embed:
+    image: ${REGISTRY}/search-core:${VERSION}
+    command: ["embed"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      start_period: 60s
+      retries: 5
+
+  worker:
+    image: ${REGISTRY}/search-core:${VERSION}
+    entrypoint: ["/app/entrypoint.sh", "worker"]
+    profiles: ["manual"]
+    environment:
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
+    depends_on:
+      embed:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.59.0
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - meili_data:/meili_data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:7700/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  meili_data:
