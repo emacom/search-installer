@@ -30,6 +30,7 @@ while IFS='=' read -r key value; do
     echo "Added ${key} to .env"
 done < .env.example
 
+docker compose run --rm gateway migrate || fail "database migration failed"
 docker compose up -d
 
 for _ in $(seq "$HEALTH_TIMEOUT"); do
