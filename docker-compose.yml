@@ -8,6 +8,8 @@ services:
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
       DATABASE_URL: postgresql://search:${POSTGRES_PASSWORD}@postgres:5432/search
       ADMIN_API_KEY: ${ADMIN_API_KEY}
+    volumes:
+      - ./license:/app/license:ro
     ports:
       - "127.0.0.1:${GATEWAY_PORT}:8000"
     depends_on:
@@ -38,10 +40,13 @@ services:
   worker:
     image: ${REGISTRY}/search-core:${VERSION}
     entrypoint: ["/app/entrypoint.sh", "worker"]
-    profiles: ["manual"]
+    restart: unless-stopped
     environment:
+      INSTANCE_ID: ${INSTANCE_ID}
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
       DATABASE_URL: postgresql://search:${POSTGRES_PASSWORD}@postgres:5432/search
+    volumes:
+      - ./license:/app/license:ro
     depends_on:
       embed:
         condition: service_healthy
