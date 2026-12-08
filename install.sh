@@ -11,7 +11,9 @@ fail() {
 }
 
 generate_value() {
-    if [ "$1" = "INSTANCE_ID" ]; then
+    if [ "$1" = "DOMAIN" ]; then
+        echo ""
+    elif [ "$1" = "INSTANCE_ID" ]; then
         cat /proc/sys/kernel/random/uuid
     elif [ "$1" = "PANEL_PASSWORD" ]; then
         head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n'
@@ -81,7 +83,7 @@ select_version() {
 docker compose run --rm gateway migrate || fail "database migration failed"
 docker compose up -d
 
-for service in gateway panel-web; do
+for service in gateway panel; do
     healthy=0
     for _ in $(seq "$HEALTH_TIMEOUT"); do
         if [ "$(docker compose ps --format '{{.Health}}' "$service")" = "healthy" ]; then
@@ -97,6 +99,12 @@ for service in gateway panel-web; do
     echo "$service: healthy"
 done
 
-echo "Panel: http://127.0.0.1:$(grep '^PANEL_PORT=' .env | cut -d= -f2)/panel"
+if [ -n "$(env_value DOMAIN)" ]; then
+    echo "Panel: https://$(env_value DOMAIN)/panel"
+    echo "API: https://$(env_value DOMAIN)/api/search"
+else
+    echo "Panel: http://$(env_value HTTP_BIND)/panel"
+    echo "API: http://$(env_value HTTP_BIND)/api/search"
+fi
 echo "Login: $(grep '^PANEL_USER=' .env | cut -d= -f2)"
 echo "Password: $(grep '^PANEL_PASSWORD=' .env | cut -d= -f2)"
