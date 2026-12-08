@@ -81,7 +81,7 @@ select_version() {
 [ "$(env_value REGISTRY)" = "local" ] || select_version "${1:-}"
 
 docker compose run --rm gateway migrate || fail "database migration failed"
-docker compose up -d
+docker compose up -d --remove-orphans
 
 for service in gateway panel; do
     healthy=0
