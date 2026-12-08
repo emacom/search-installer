@@ -32,6 +32,44 @@ while IFS='=' read -r key value; do
     echo "Added ${key} to .env"
 done < .env.example
 
+env_value() {
+    grep "^$1=" .env | cut -d= -f2
+}
+
+as_number() {
+    echo "$1" | tr -d '-'
+}
+
+tag_date() {
+    git log -1 --format=%cs "$1"
+}
+
+last_allowed_tag() {
+    local until="$1" tag
+    for tag in $(git tag -l 'v*.*.*' --sort=-v:refname); do
+        if [ "$(as_number "$(tag_date "$tag")")" -le "$(as_number "$until")" ]; then
+            echo "$tag"
+            return
+        fi
+    done
+}
+
+select_version() {
+    local tag until allowed
+    git rev-parse --git-dir >/dev/null 2>&1 || fail "install.sh must run in a clone of the installer repository"
+    tag="$(git describe --tags --abbrev=0 --match 'v*.*.*' 2>/dev/null)" || fail "no release tag found; run git pull"
+    until=""
+    [ -f license/license.json ] && until="$(sed -n 's/.*"updates_until": *"\([0-9-]*\)".*/\1/p' license/license.json)"
+    if [ -n "$until" ] && [ "$(as_number "$(tag_date "$tag")")" -gt "$(as_number "$until")" ]; then
+        allowed="$(last_allowed_tag "$until")"
+        fail "license updates ended on ${until}; release ${tag} is from $(tag_date "$tag").${allowed:+ Install ${allowed}: git checkout ${allowed} && ./install.sh}"
+    fi
+    sed -i "s/^VERSION=.*/VERSION=${tag}/" .env
+    echo "Version: ${tag}"
+}
+
+[ "$(env_value REGISTRY)" = "local" ] || select_version
+
 docker compose run --rm gateway migrate || fail "database migration failed"
 docker compose up -d
 
