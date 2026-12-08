@@ -41,7 +41,10 @@ as_number() {
 }
 
 tag_date() {
-    git log -1 --format=%cs "$1"
+    local date
+    date="$(git for-each-ref --format='%(taggerdate:short)' "refs/tags/$1")"
+    [ -n "$date" ] || date="$(git log -1 --format=%cs "$1")"
+    echo "$date"
 }
 
 last_allowed_tag() {
@@ -55,20 +58,25 @@ last_allowed_tag() {
 }
 
 select_version() {
-    local tag until allowed
+    local tag="${1:-}" until allowed
     git rev-parse --git-dir >/dev/null 2>&1 || fail "install.sh must run in a clone of the installer repository"
-    tag="$(git describe --tags --abbrev=0 --match 'v*.*.*' 2>/dev/null)" || fail "no release tag found; run git pull"
+    if [ -n "$tag" ]; then
+        git rev-parse -q --verify "refs/tags/${tag}" >/dev/null || fail "release ${tag} not found; run git pull"
+    else
+        tag="$(git tag --merged HEAD -l 'v*.*.*' --sort=-v:refname | head -n 1)"
+        [ -n "$tag" ] || fail "no release tag found; run git pull"
+    fi
     until=""
     [ -f license/license.json ] && until="$(sed -n 's/.*"updates_until": *"\([0-9-]*\)".*/\1/p' license/license.json)"
     if [ -n "$until" ] && [ "$(as_number "$(tag_date "$tag")")" -gt "$(as_number "$until")" ]; then
         allowed="$(last_allowed_tag "$until")"
-        fail "license updates ended on ${until}; release ${tag} is from $(tag_date "$tag").${allowed:+ Install ${allowed}: git checkout ${allowed} && ./install.sh}"
+        fail "license updates ended on ${until}; release ${tag} is from $(tag_date "$tag").${allowed:+ Install ${allowed}: ./install.sh ${allowed}}"
     fi
     sed -i "s/^VERSION=.*/VERSION=${tag}/" .env
     echo "Version: ${tag}"
 }
 
-[ "$(env_value REGISTRY)" = "local" ] || select_version
+[ "$(env_value REGISTRY)" = "local" ] || select_version "${1:-}"
 
 docker compose run --rm gateway migrate || fail "database migration failed"
 docker compose up -d
