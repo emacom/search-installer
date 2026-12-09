@@ -74,6 +74,22 @@ git pull
 | `./install.sh` | Latest release |
 | `./install.sh v0.1.3` | Given release |
 
+## Backup
+
+```bash
+./install.sh backup
+./install.sh restore backups/search-20261208-142601.tar.gz
+```
+
+| Item | Value |
+|---|---|
+| Archive | `backups/search-<date>-<time>.tar.gz`, readable by the owner only |
+| Content | `.env`, license file, PostgreSQL dump (shops, keys, jobs, search log, synonyms, rules), Meilisearch dump (products with vectors) |
+| Restore | Replaces all data and `.env`, then installs the stack; works on a new server with a fresh clone |
+| Measured | 90,000 products: 108 s backup, 311 MB archive, 107 s Meilisearch import on restore |
+
+Copy archives to another machine. `install.sh` does not delete old archives.
+
 ## License
 
 Without a license file the free edition runs: 1 shop, 1,000 products. A paid license unlocks all features without reinstalling:
